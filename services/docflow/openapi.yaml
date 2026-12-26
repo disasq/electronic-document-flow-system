@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: EDFS prototype API
   version: 1.0.0
-  description: Contract for the existing Django API in api/core/views.py. Form bodies are used by this prototype.
+  description: Contract for the existing Django API in api/core/views.py. JSON and form bodies are supported. Binary uploads use multipart/form-data.
 servers:
   - url: http://localhost:8000
 paths:
@@ -15,6 +15,9 @@ paths:
       requestBody:
         required: true
         content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJson'
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/CreateForm'
@@ -52,6 +55,9 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionJson'
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/VersionForm'
@@ -198,6 +204,19 @@ components:
       required: true
       schema: {type: string, minLength: 1, maxLength: 100}
   schemas:
+    CreateJson:
+      type: object
+      required: [type, external_id, title]
+      properties:
+        type: {type: string}
+        external_id: {type: string, maxLength: 100}
+        initiator: {type: string}
+        title: {type: string, minLength: 1, maxLength: 120}
+        data: {type: object, additionalProperties: true}
+    VersionJson:
+      type: object
+      properties:
+        data: {type: object, additionalProperties: true}
     CreateForm:
       type: object
       required: [type, external_id, title]
@@ -225,6 +244,15 @@ components:
         status: {type: string, enum: [in_progress, returned, completed]}
         version: {type: integer}
         step: {type: string, nullable: true}
+        signatures:
+          type: array
+          items:
+            type: object
+            properties:
+              signer: {type: string}
+              signed_at: {type: string, format: date-time}
+              method: {type: string, enum: [demo_password]}
+              version_hash: {type: string}
         history:
           type: array
           items:
@@ -234,6 +262,8 @@ components:
               step: {type: string}
               decision: {type: string}
               comment: {type: string}
+              actor: {type: string, nullable: true}
+              at: {type: string, format: date-time, nullable: true}
     Error:
       type: object
       properties:

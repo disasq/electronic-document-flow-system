@@ -29,3 +29,25 @@ System check identified no issues (0 silenced).
 
 results: {200: 1, 409: 19}
 ```
+
+## Recheck — 2026-12-26
+
+```text
+$ docker compose run --rm api python manage.py test core
+Container docflow-db-1 Running
+ Container docflow-db-1 Waiting
+ Container docflow-db-1 Healthy
+ Container docflow-api-run-3746ba8fa5b0 Creating
+ Container docflow-api-run-3746ba8fa5b0 Created
+Creating test database for alias 'default'...
+........
+----------------------------------------------------------------------
+Ran 8 tests in 3.011s
+
+OK
+Destroying test database for alias 'default'...
+Found 8 test(s).
+System check identified no issues (0 silenced).
+
+results: {200: 1, 409: 19}
+```

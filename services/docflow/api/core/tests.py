@@ -1,3 +1,4 @@
+import io, json, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from django.contrib.auth.models import User
 from django.core.management import call_command
@@ -47,6 +48,38 @@ class RouteTests(TestCase):
         self.assertEqual(post("wrong").status_code, 401)
         self.assertEqual(post("demo-admission-key").json(), post("demo-admission-key").json())
         self.assertEqual(Document.objects.count(), 1)
+
+    def test_json_and_signature_archive(self):
+        headers = {"Authorization": "Bearer demo-admission-key", "Idempotency-Key": "json-create"}
+        response = self.client.post("/api/v1/documents", data=json.dumps({
+            "type": "admission_package", "external_id": "demo-json", "title": "Demo",
+            "initiator": "Demo", "data": {"sample": True},
+        }), content_type="application/json", headers=headers)
+        self.assertEqual(response.status_code, 201)
+        d = Document.objects.get(id=response.json()["id"])
+        d = act(d, "committee", "return", comment="Revise")
+        event = Event.objects.filter(document=d).order_by("-seq").first()
+        self.assertEqual(event.payload["step"]["code"], "review")
+        self.assertEqual(event.payload["decision"]["actor_role"], "committee")
+        d = engine.resubmit(d.id, {"sample": "revised"}, [])
+        d = act(d, "committee", "approve")
+        d = act(d, "signer", "sign", password="demo-pass-123")
+        d = act(d, "committee", "approve")
+        response = self.client.get(f"/api/v1/documents/{d.id}/archive", headers=headers)
+        self.assertEqual(response.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            history = json.loads(archive.read("history.json"))
+            hashes = json.loads(archive.read("v2/hashes.json"))
+        self.assertEqual(history["signatures"][0]["method"], "demo_password")
+        self.assertEqual(history["signatures"][0]["version_hash"], hashes["version_sha256"])
+
+    def test_invalid_revision_data_does_not_mutate(self):
+        d = act(new_doc(), "committee", "return", comment="Revise")
+        with self.assertRaises(engine.Error):
+            engine.resubmit(d.id, [], [])
+        d.refresh_from_db()
+        self.assertEqual((d.version, d.status), (1, "returned"))
+        self.assertEqual(d.versions.count(), 1)
 
     def test_failed_delivery_keeps_order(self):
         Config.objects.filter(code="admission").update(webhook_url="http://cabinet.invalid/hook")

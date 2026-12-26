@@ -18,7 +18,7 @@ Each UI calls its own backend. The Cabinet backend calls EDFS over HTTP and EDFS
 
 ## Local implementation and evidence
 
-The EDFS implementation is in `services/docflow/`. Compose starts `ui`, `api`, `db` (PostgreSQL) and `worker` for webhook delivery. The UI calls the API; the worker reads the EDFS event table. The API implements admission and Office route configurations, version resubmission after return, reviewer decisions, demo password signing and completed-document ZIP export. The API contract is in [openapi.yaml](../services/docflow/openapi.yaml).
+The EDFS implementation is in `services/docflow/`. Compose starts `ui`, `api`, `db` (PostgreSQL) and `worker` for webhook delivery. The UI calls the API; the worker reads the EDFS event table. The API implements admission and Office route configurations, version resubmission after return, reviewer decisions, demo password signing and completed-document ZIP export. The API contract is in [openapi.yaml](api/openapi.yaml).
 
 On 2026-12-26, `docker compose up --build -d` built the images and started the containers. `docker compose run --rm api python manage.py test core` returned `Ran 6 tests in 2.273s`, `OK` and `results: {200: 1, 409: 19}` for the concurrent decision test. The full output is in [POC_CRITERION.md](../services/docflow/POC_CRITERION.md).
 
@@ -30,3 +30,7 @@ A prior local HTTP walkthrough used the staff UI forms for return, approval, sig
 - The current webhook signs the raw JSON body with a hexadecimal HMAC-SHA256. Timestamp validation and the target Cabinet receiver contract are not implemented by the inspected EDFS code. The local receiver is only a test receiver.
 - The prototype uses demo credentials and development servers. Production authentication, legal signature validity, malware scanning, backup/restore, performance and full security acceptance remain unverified.
 - Full compliance with the root technical specification has not been established by these prototype tests.
+
+## Contract update
+
+The API accepts JSON for document creation and revision, and multipart forms for file uploads. Document responses include demo signature metadata and decision actors and timestamps. Completed ZIP files include per-version hashes and history. The webhook includes the role of the deciding actor. These changes passed the eight local core tests on 2026-12-26. Type-specific required fields, production signing and a live Cabinet round trip remain unverified.
