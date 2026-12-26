@@ -1,38 +1,32 @@
-# Architecture and diagrams
+# EDFS and AITU Cabinet architecture
 
-## Architectural overview
-The target system is a modular monolith. Browser pages communicate over HTTPS with Django views using JSON commands and multipart file uploads. Identity and policy checks precede each protected operation. Documents, workflow, audit and notifications use explicit service boundaries inside one deployment. PostgreSQL stores metadata, text bodies and workflow state. Private object storage holds validated PDF/DOCX version bytes. This proposed architecture is separate from the delivered browser-only prototype.
+## Target container view
 
-The three diagrams required for the first pre-defense are provided in `diagrams/`: system context, UML use case and draft UML component. Each has an editable `.drawio` source and readable SVG and PNG exports. They correspond to the same roles and components as the requirements. They describe the proposed target and the scope of the single-reviewer browser prototype, not a deployed backend. The document lifecycle, data model and transaction flow are specified in prose and in `config/schema.sql`.
+The approved design described for this task has two independent services. The container view is shown in [EDFS_C4_clean.png](../diagrams/EDFS_C4_clean.png). The PlantUML source is based on the existing [team C4 source](../diagrams/EDFS_AITU_Team_C4_Diagram.puml). Redis is proposed for applicant-scoped status caching.
 
-## System context diagram
-![System context: EDFS, three user roles and planned mail service](../diagrams/context.svg)
+| Service | Container | Responsibility |
+|---|---|---|
+| EDFS | Web UI | Reviewer and administrator screens |
+| EDFS | Backend API | Document routes, versions, decisions, signatures, audit and integration |
+| EDFS | PostgreSQL | EDFS-owned workflow data |
+| AITU Cabinet | Web UI | Applicant submission and status screens |
+| AITU Cabinet | Backend API | Cabinet accounts and submissions, EDFS client and webhook receiver |
+| AITU Cabinet | PostgreSQL | Cabinet-owned data |
+| AITU Cabinet | Redis | Cabinet cache or transient state, exact use to be confirmed |
 
-[Editable source](../diagrams/context.drawio) · [PNG export](../diagrams/context.png)
+Each UI calls its own backend. The Cabinet backend calls EDFS over HTTP and EDFS sends signed status webhooks to the Cabinet backend. The services do not share database tables or credentials. The EDFS Office route is intended to work with Cabinet stopped.
 
-Employees submit drafts and revisions and receive status and history. Reviewers receive an assigned version and return a decision or a reason for requested changes. Administrators manage users and archive approved records. A planned mail service receives notification requests; a delivery failure cannot invalidate a completed decision. Committee and supervisor access the project repository and documentation rather than becoming production workflow roles.
+## Local implementation and evidence
 
-## Use case diagram
-![UML use cases inside the EDFS system boundary](../diagrams/use_cases.svg)
+The EDFS implementation is in `services/docflow/`. Compose starts `ui`, `api`, `db` (PostgreSQL) and `worker` for webhook delivery. The UI calls the API; the worker reads the EDFS event table. The API implements admission and Office route configurations, version resubmission after return, reviewer decisions, demo password signing and completed-document ZIP export. The API contract is in [openapi.yaml](../services/docflow/openapi.yaml).
 
-[Editable source](../diagrams/use_cases.drawio) · [PNG export](../diagrams/use_cases.png)
+On 2026-12-26, `docker compose up --build -d` built the images and started the containers. `docker compose run --rm api python manage.py test core` returned `Ran 6 tests in 2.273s`, `OK` and `results: {200: 1, 409: 19}` for the concurrent decision test. The full output is in [POC_CRITERION.md](../services/docflow/POC_CRITERION.md).
 
-The use cases include access-policy checking as a shared condition. Solid, undirected lines associate external actors with use cases; dashed `«include»` dependencies point to the access check. Reviewing requires a frozen version and reviewer assignment. Download and history inspection reuse the same visibility policy as document reading. FR identifiers in the diagram link it to the requirements table. The drawing highlights the main journeys; the permission matrix remains the complete statement of allowed actions.
+A prior local HTTP walkthrough used the staff UI forms for return, approval, signing and enrolment. The API created the document and its second version. The result was `completed` with history `[(1, review, return), (2, review, approve), (2, sign, sign), (2, enrol, approve)]`. Archive download returned 200 with `history.json`, `v1/data.json` and `v2/data.json`. A temporary local receiver verified the raw-body HMAC in `X-EDFS-Signature` and returned 202; an invalid signature returned 401. These checks were performed on the source prototype before copying it into this repository.
 
-## Draft component diagram
-![Draft component diagram for the proposed Django system](../diagrams/components.svg)
+## Planned or unverified
 
-[Editable source](../diagrams/components.drawio) · [PNG export](../diagrams/components.png)
-
-Identity implements FR01 and FR14. Policy implements FR02 and NFR01. Documents and storage implement FR03–FR05 and FR15. Workflow implements FR06–FR08, FR11 and FR12. Search, audit and notification components implement FR09, FR10 and FR13 respectively. The component diagram is a draft for the later server implementation.
-
-## Data and consistency model
-User has a role and active flag. Document stores owner, current display title, type, status, current version ID and revision counter. DocumentVersion stores a unique document and version number, an immutable title and exactly one content form: a text body, or a validated PDF/DOCX object key with hash, content type and byte size. Both forms record creator and creation time. ReviewCycle references exactly one version and reviewer. AuditEvent stores event ID, actor, document, version, action, timestamp and safe context. NotificationOutbox stores an event key, recipient, status, attempt count and next retry time.
-
-The schema draft in config/schema.sql expresses core keys and constraints. Cross-table rules require service validation in a transaction. It is a design artifact, not an executed database migration. A decision transaction locks the document and pending review, verifies identity and the revision token, changes state, inserts the audit event and enqueues notification. A unique decision per review and an optimistic revision check prevent duplicate or stale decisions. Test this on PostgreSQL; browser state cannot demonstrate multi-user atomicity [S19].
-
-## Storage and security boundaries
-Text versions are subject to server validation, HTML escaping on display and the same version and access rules as file versions. The server accepts only allowed PDF or DOCX binaries within the configured size limit, checks content independently of the browser header and scans in quarantine [S25]. Only after validation does it publish a binary version reference. Downloads require an authenticated policy check and attachment disposition. Database backup and object backup must use a consistent manifest. Unreferenced staged objects are cleaned after a safe interval. Audit access avoids storing file bytes or authentication secrets.
-
-## Proposed API examples
-POST /documents creates a text draft and returns 201 with document ID and revision. POST /documents/{id}/versions creates an immutable text or validated binary version, with a version title in both cases. POST /documents/{id}/submit accepts reviewer ID and an If-Match revision token. POST /reviews/{id}/decision accepts approve or return, a required reason for return, and an If-Match revision token. GET /documents?q=...&status=... applies policy before returning results. GET /documents/{id}/events exports authorised history. Invalid input returns 400, absent authentication 401, denied access 403 or a non-disclosing 404, and stale commands 409. These endpoints are proposed and are not hosted backend routes in this delivery.
+- The Cabinet, its UI/API, database and Redis were not inspected or tested. A real Cabinet round trip and service independence with Cabinet stopped remain unverified.
+- The current webhook signs the raw JSON body with a hexadecimal HMAC-SHA256. Timestamp validation and the target Cabinet receiver contract are not implemented by the inspected EDFS code. The local receiver is only a test receiver.
+- The prototype uses demo credentials and development servers. Production authentication, legal signature validity, malware scanning, backup/restore, performance and full security acceptance remain unverified.
+- Full compliance with the root technical specification has not been established by these prototype tests.
