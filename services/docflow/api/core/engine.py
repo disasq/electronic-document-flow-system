@@ -37,22 +37,23 @@ def open_step(doc, version, step):
     doc.save()
     Task.objects.create(document=doc, version=version, step=step)
 
-def record(doc, actor, action, comment=""):
+def record(doc, actor, action, comment="", role="", decision_step=None):
     Audit.objects.create(document=doc, actor=actor, action=action, version=doc.version)
     event = Event(document=doc, seq=Event.objects.filter(document=doc).count() + 1)
+    event_step = decision_step if doc.status == "returned" else doc.step
     event.payload = {
         "event_id": str(event.id), "event_type": "document.status_changed",
         "occurred_at": timezone.now().isoformat(), "document_id": str(doc.id),
         "external_id": doc.external_id, "type": doc.doc_type.code, "status": doc.status,
-        "step": doc.step and {"code": doc.step.code, "name": doc.step.name},
-        "version": doc.version, "decision": {"action": action, "comment": comment},
+        "step": event_step and {"code": event_step.code, "name": event_step.name},
+        "version": doc.version, "decision": {"action": action, "comment": comment, "actor_role": role},
     }
     event.save()
 
 @transaction.atomic
 def create(config, type_code, external_id, initiator, title, data, uploads):
     doc_type = DocType.objects.filter(config=config, code=type_code).first()
-    if not doc_type or not external_id or not 1 <= len(title) <= 120 or not isinstance(data, dict):
+    if not doc_type or not isinstance(external_id, str) or not external_id or not isinstance(title, str) or not 1 <= len(title) <= 120 or not isinstance(data, dict):
         raise Error(400, "type, external_id, title (1-120) and data object are required")
     first = doc_type.steps.first()
     if not first:
@@ -67,6 +68,8 @@ def resubmit(doc_id, data, uploads):
     doc = Document.objects.select_for_update().get(id=doc_id)
     if doc.status != "returned":
         raise Error(409, "Document is not returned")
+    if not isinstance(data, dict):
+        raise Error(400, "data must be an object")
     doc.version += 1
     open_step(doc, add_version(doc, data, uploads), doc.doc_type.steps.first())
     record(doc, doc.initiator, "new_version")
@@ -100,5 +103,5 @@ def decide(task_id, user, action, comment="", password=""):
     else:
         doc.status, doc.step = ("returned" if action == "return" else "completed"), None
         doc.save()
-    record(doc, user.username, action, comment)
+    record(doc, user.username, action, comment, step.role, step)
     return doc

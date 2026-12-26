@@ -41,11 +41,28 @@ def api(method, staff=False):
         return inner
     return wrap
 
+def form_data(request):
+    if request.content_type == "application/json":
+        body = json.loads(request.body)
+        if not isinstance(body, dict):
+            raise Error(400, "Request body must be an object")
+        return body
+    return request.POST
+
+
+def document_data(params):
+    data = params.get("data", {})
+    return json.loads(data) if isinstance(data, str) else data
+
+
 def view_doc(d):
     return {
         "id": str(d.id), "title": d.title, "status": d.status, "version": d.version,
         "step": d.step and d.step.code,
-        "history": [{"version": t.version.number, "step": t.step.code, "decision": t.decision, "comment": t.comment}
+        "signatures": [{"signer": s.signer.username, "signed_at": s.signed_at.isoformat(), "method": "demo_password", "version_hash": s.version_hash}
+                       for s in Signature.objects.filter(task__document=d).select_related("signer").order_by("signed_at")],
+        "history": [{"version": t.version.number, "step": t.step.code, "decision": t.decision, "comment": t.comment,
+                     "actor": t.decided_by.username if t.decided_by else None, "at": t.decided_at.isoformat() if t.decided_at else None}
                     for t in d.tasks.exclude(decision="").order_by("id")],
     }
 
@@ -70,10 +87,10 @@ def idempotent(request, config, action):
 
 @api("POST")
 def create(r, config):
-    p = r.POST
+    p = form_data(r)
     return idempotent(r, config, lambda: engine.create(
         config, p.get("type"), p.get("external_id", ""), p.get("initiator", ""), p.get("title", ""),
-        json.loads(p.get("data", "{}")), r.FILES.getlist("files")))
+        document_data(p), r.FILES.getlist("files")))
 
 @api("GET")
 def status(r, config, id):
@@ -83,7 +100,7 @@ def status(r, config, id):
 def versions(r, config, id):
     own(config, id)
     return idempotent(r, config, lambda: engine.resubmit(
-        id, json.loads(r.POST.get("data", "{}")), r.FILES.getlist("files")))
+        id, document_data(form_data(r)), r.FILES.getlist("files")))
 
 @api("GET")
 def archive(r, config, id):
@@ -95,6 +112,7 @@ def archive(r, config, id):
         z.writestr("history.json", json.dumps(view_doc(d), ensure_ascii=False, indent=2))
         for v in d.versions.all():
             z.writestr(f"v{v.number}/data.json", json.dumps(v.data, ensure_ascii=False))
+            z.writestr(f"v{v.number}/hashes.json", json.dumps({"version_sha256": v.sha256, "files": [{"name": f["name"], "sha256": f["sha256"]} for f in v.files]}, ensure_ascii=False))
             for i, f in enumerate(v.files):
                 z.write(f["path"], f"v{v.number}/{i}_{f['name']}")
     return HttpResponse(out.getvalue(), content_type="application/zip")

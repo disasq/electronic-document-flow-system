@@ -1,0 +1,284 @@
+openapi: 3.0.3
+info:
+  title: EDFS prototype API
+  version: 1.0.0
+  description: Contract for the existing Django API in api/core/views.py. JSON and form bodies are supported. Binary uploads use multipart/form-data.
+servers:
+  - url: http://localhost:8000
+paths:
+  /api/v1/documents:
+    post:
+      operationId: createDocument
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJson'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CreateForm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateForm'
+      responses:
+        '201':
+          $ref: '#/components/responses/Document'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /api/v1/documents/{id}:
+    get:
+      operationId: getDocument
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Document'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/documents/{id}/versions:
+    post:
+      operationId: resubmitVersion
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionJson'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VersionForm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VersionForm'
+      responses:
+        '201':
+          $ref: '#/components/responses/Document'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /api/v1/documents/{id}/archive:
+    get:
+      operationId: downloadArchive
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: ZIP containing history.json and version data and files
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /staff/login:
+    post:
+      operationId: staffLogin
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        '200':
+          description: Signed staff token, valid for one hour
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+        '405':
+          description: POST required
+  /staff/tasks:
+    get:
+      operationId: listTasks
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Pending tasks for the authenticated staff member
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        title: {type: string}
+                        step: {type: string}
+                        kind: {type: string}
+                        version: {type: integer}
+                        data: {}
+                        files:
+                          type: array
+                          items: {type: string}
+        '401':
+          $ref: '#/components/responses/Error'
+  /staff/tasks/{id}/decision:
+    post:
+      operationId: decideTask
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [approve, sign, return]}
+                comment: {type: string, description: Required for return}
+                password: {type: string, format: password, description: Required for sign}
+      responses:
+        '200':
+          $ref: '#/components/responses/Document'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Service API key for document routes, signed login token for staff routes.
+  parameters:
+    DocumentId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 100}
+  schemas:
+    CreateJson:
+      type: object
+      required: [type, external_id, title]
+      properties:
+        type: {type: string}
+        external_id: {type: string, maxLength: 100}
+        initiator: {type: string}
+        title: {type: string, minLength: 1, maxLength: 120}
+        data: {type: object, additionalProperties: true}
+    VersionJson:
+      type: object
+      properties:
+        data: {type: object, additionalProperties: true}
+    CreateForm:
+      type: object
+      required: [type, external_id, title]
+      properties:
+        type: {type: string}
+        external_id: {type: string, maxLength: 100}
+        initiator: {type: string}
+        title: {type: string, minLength: 1, maxLength: 120}
+        data: {type: string, description: JSON-encoded object}
+        files:
+          type: array
+          items: {type: string, format: binary}
+    VersionForm:
+      type: object
+      properties:
+        data: {type: string, description: JSON-encoded data}
+        files:
+          type: array
+          items: {type: string, format: binary}
+    Document:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        status: {type: string, enum: [in_progress, returned, completed]}
+        version: {type: integer}
+        step: {type: string, nullable: true}
+        signatures:
+          type: array
+          items:
+            type: object
+            properties:
+              signer: {type: string}
+              signed_at: {type: string, format: date-time}
+              method: {type: string, enum: [demo_password]}
+              version_hash: {type: string}
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              version: {type: integer}
+              step: {type: string}
+              decision: {type: string}
+              comment: {type: string}
+              actor: {type: string, nullable: true}
+              at: {type: string, format: date-time, nullable: true}
+    Error:
+      type: object
+      properties:
+        code: {type: integer}
+        message: {type: string}
+  responses:
+    Document:
+      description: Current document state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Document'
+    Error:
+      description: API error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

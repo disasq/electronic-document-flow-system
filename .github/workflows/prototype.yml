@@ -13,3 +13,25 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+  docflow:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: edfs
+          POSTGRES_PASSWORD: edfs
+          POSTGRES_DB: edfs
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U edfs" --health-interval 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: services/docflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python api/manage.py test core
