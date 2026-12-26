@@ -41,13 +41,14 @@ All eleven YouTrack tasks are marked **Done**. Dias reports that the supervisor 
 ## Repository organization
 - `docs/` — proposal, user evidence, reviews, requirements, architecture, evaluation plan and report.
 - `diagrams/` — editable draw.io sources with SVG and PNG exports.
+- `services/docflow/` — Django EDFS workflow service prototype with Web UI, API, PostgreSQL and webhook worker.
 - `prototype/` — runnable browser demonstration using synthetic text documents.
 - `tests/` — executable prototype model checks.
 - `config/` — proposed database schema and example configuration.
 - `management/` — [task and evidence records](management/README.md), speaking guide, and explicitly unfilled supervisor/submission forms; live task status belongs in YouTrack.
 - `evidence/` — source register, prototype captures, YouTrack status capture and actual verification record.
 
-`frontend/` and `backend/` will be added when there is meaningful application code; neither is claimed to exist now.
+The server-side EDFS prototype lives in `services/docflow/`. The AITU Cabinet is not integrated and the full MVP remains incomplete.
 
 ## Contribution workflow
 Use individual accounts, task-linked branches and commits, and pull requests with peer review. Record actual contributions through commits, PRs and YouTrack issues. Do not fabricate authorship or mark unfinished work as complete.
@@ -64,7 +65,7 @@ The first pre-defense plan is tracked in EDFS-1 through EDFS-11. Use the relevan
 
 The initial preparation package was merged through [PR #1](https://github.com/disasq/electronic-document-flow-system/pull/1) on 23 October 2026. The correction package followed through [PR #2](https://github.com/disasq/electronic-document-flow-system/pull/2) on 23 October. [PR #3](https://github.com/disasq/electronic-document-flow-system/pull/3), with the portable presentation, evaluation templates and prototype fix, was merged on 24 October. GitHub lists no submitted peer review for those three PRs. [PR #4](https://github.com/disasq/electronic-document-flow-system/pull/4) streamlined the repository and required diagrams. [PR #5](https://github.com/disasq/electronic-document-flow-system/pull/5) reconciled the literature, requirements, prototype, report and task evidence. `Al1GaTorr` approved each before merge; neither approval has written or inline comments, so no review-driven revision is claimed. The current literature register has 32 sources including 12 scientific publications; the package also compares five system families on eight criteria, records three key technology decisions, specifies 15 functional and eight non-functional requirements, and includes editable diagrams and a browser prototype. See [the report](docs/EDFS_Report.docx) and [readiness checklist](docs/11_supervision_readiness.md).
 
-The target implementation is a modular Django application, PostgreSQL and private file storage using HTTP/JSON. The current demonstration is plain HTML/CSS/JavaScript and browser storage, with one reviewer per submission. Several interviews describe sequential review stages; the next implementation scope needs a documented decision. Authentication, server authorization, binary file scanning, shared persistence and production recovery remain planned.
+The EDFS prototype in [services/docflow](services/docflow/README.md) provides a Django Web UI and Backend API, PostgreSQL persistence, workflow decisions, demo signing and a webhook worker. It covers a limited synthetic scenario. AITU Cabinet integration, production security, file scanning and recovery remain planned. The earlier browser demonstration is retained below.
 
 ### Run the prototype
 
